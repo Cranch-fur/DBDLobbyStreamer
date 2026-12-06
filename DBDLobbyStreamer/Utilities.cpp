@@ -719,16 +719,25 @@ Utilities::Game::E_GameState Utilities::Game::GetGameState(SDK::UWorld* worldRef
 	if (worldReference == nullptr)
 		return E_GameState::None;
 
-	std::wstring levelName = SDK::UGameplayStatics::GetCurrentLevelName(worldReference, true).ToWString();
-	if (levelName == L"StartScreen")
+	/* Short name of the world's package, like UGameplayStatics::GetCurrentLevelName, without an engine-allocated FString that can't be freed here. */
+	const SDK::UObject* outermost = worldReference;
+	while (outermost->Outer != nullptr)
+		outermost = outermost->Outer;
+
+	std::string levelName = outermost->GetName();
+	size_t lastSlash = levelName.find_last_of('/');
+	if (lastSlash != std::string::npos)
+		levelName = levelName.substr(lastSlash + 1);
+
+	if (levelName == "StartScreen")
 		return E_GameState::StartScreen;
-	else if (levelName == L"OfflineLobby")
+	else if (levelName == "OfflineLobby")
 		return E_GameState::OfflineLobby;
-	else if (levelName == L"OnlineLobby")
+	else if (levelName == "OnlineLobby")
 		return E_GameState::OnlineLobby;
-	else if (String::Contains(levelName, L"Tutorial"))
+	else if (String::Contains(levelName, std::string("Tutorial")))
 		return E_GameState::Tutorial;
-	else if (levelName == L"ProceduralLevel")
+	else if (levelName == "ProceduralLevel")
 		return E_GameState::Match;
 	else
 		return E_GameState::None;
@@ -825,9 +834,7 @@ bool Utilities::Game::IsInitialized()
 	if (SDK::UObject::GObjects == nullptr || SDK::UObject::GObjects->Num() == 0)
 		return false;
 
+	/* Memory reads only, so it's safe to call from any thread. */
 	SDK::UWorld* world = SDK::UWorld::GetWorld();
-	if (world == nullptr)
-		return false;
-
-	return SDK::UGameplayStatics::GetGameInstance(world);
+	return world != nullptr && world->OwningGameInstance != nullptr;
 }

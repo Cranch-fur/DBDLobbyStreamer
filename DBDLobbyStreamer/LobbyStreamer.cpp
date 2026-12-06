@@ -5,72 +5,55 @@
 
 
 
+/* Runs on the game thread. */
 void LobbyStreamer::StreamCustomLobby()
 {
-	if (SDK::UWorld* world = SDK::UWorld::GetWorld())
+	SDK::UWorld* world = SDK::UWorld::GetWorld();
+	if (world == nullptr)
+		return;
+
+	/* Outside the lobby the level is forgotten, so a new lobby level at the same address is streamed again. */
+	if (Utilities::Game::IsInMenuOrLobby(world) == false)
 	{
-		if ((world->PersistentLevel != processedPersistentLevel) && Utilities::Game::IsInMenuOrLobby(world))
-		{
-			printf("[DBDLobbyStreamer] Attempting GetStreamingLevel()\n");
-			if (SDK::ULevelStreaming* levelStreaming = SDK::UGameplayStatics::GetStreamingLevel(world, customLobbyLevelFName))
-			{
-				if (levelStreaming->IsLevelLoaded() == false)
-				{
-					levelStreaming->SetShouldBeLoaded(true);
-					printf("[DBDLobbyStreamer] levelStreaming->SetShouldBeLoaded(true)\n");
-				}
-
-				if (levelStreaming->IsLevelVisible() == false)
-				{
-					levelStreaming->SetShouldBeVisible(true);
-					printf("[DBDLobbyStreamer] levelStreaming->SetShouldBeVisible(true)\n");
-				}
-
-				processedPersistentLevel = world->PersistentLevel;
-				printf("[DBDLobbyStreamer] processedPersistentLevel = %s\n", processedPersistentLevel->GetFullName().c_str());
-			}
-		}
-	}
-}
-
-DWORD WINAPI LobbyStreamer::ThreadSafeWorker()
-{
-	printf("[DBDLobbyStreamer] ThreadSafeWorker() is now entering the loop\n");
-
-	while (true)
-	{
-		EXCEPTION_POINTERS* exceptionInfo = nullptr;
-
-		__try
-		{
-			StreamCustomLobby();
-			Sleep(100);
-		}
-		__except (exceptionInfo = GetExceptionInformation(), EXCEPTION_EXECUTE_HANDLER)
-		{
-			if (exceptionInfo)
-			{
-				void* crashAddress = exceptionInfo->ExceptionRecord->ExceptionAddress;
-				DWORD exceptionCode = exceptionInfo->ExceptionRecord->ExceptionCode;
-
-				HMODULE hModule = GetModuleHandle(nullptr);
-				uintptr_t baseAddress = (uintptr_t)hModule;
-				uintptr_t relativeOffset = (uintptr_t)crashAddress - baseAddress;
-
-				printf("[DBDLobbyStreamer] FATAL ERROR / CRASH in %s\n", __FUNCSIG__);
-				printf("[DBDLobbyStreamer] Exception Code:   0x%08X\n", exceptionCode);
-				printf("[DBDLobbyStreamer] Absolute Address: 0x%llX\n", (unsigned long long)crashAddress);
-				printf("[DBDLobbyStreamer] Module Base:      0x%llX\n", (unsigned long long)baseAddress);
-				printf("[DBDLobbyStreamer] Relative Offset:  0x%llX\n", (unsigned long long)relativeOffset);
-			}
-
-			processedPersistentLevel = nullptr;
-			printf("[DBDLobbyStreamer] Restarting loop in 3 seconds...\n");
-			Sleep(3000);
-		}
+		processedPersistentLevel = nullptr;
+		attemptedPersistentLevel = nullptr;
+		return;
 	}
 
-	return 0;
+	if (world->PersistentLevel == processedPersistentLevel)
+		return;
+
+	if (hasCustomLobbyLevelFName == false)
+	{
+		customLobbyLevelFName = SDK::UKismetStringLibrary::Conv_StringToName(customLobbyLevelName);
+		hasCustomLobbyLevelFName = true;
+	}
+
+	/* Logged once per lobby, the streaming level can take a few updates to appear. */
+	if (world->PersistentLevel != attemptedPersistentLevel)
+	{
+		printf("[DBDLobbyStreamer] Attempting GetStreamingLevel()\n");
+		attemptedPersistentLevel = world->PersistentLevel;
+	}
+
+	SDK::ULevelStreaming* levelStreaming = SDK::UGameplayStatics::GetStreamingLevel(world, customLobbyLevelFName);
+	if (levelStreaming == nullptr)
+		return;
+
+	if (levelStreaming->IsLevelLoaded() == false)
+	{
+		levelStreaming->SetShouldBeLoaded(true);
+		printf("[DBDLobbyStreamer] levelStreaming->SetShouldBeLoaded(true)\n");
+	}
+
+	if (levelStreaming->IsLevelVisible() == false)
+	{
+		levelStreaming->SetShouldBeVisible(true);
+		printf("[DBDLobbyStreamer] levelStreaming->SetShouldBeVisible(true)\n");
+	}
+
+	processedPersistentLevel = world->PersistentLevel;
+	printf("[DBDLobbyStreamer] processedPersistentLevel = %s\n", processedPersistentLevel->GetFullName().c_str());
 }
 
 
@@ -84,9 +67,7 @@ void LobbyStreamer::Init()
 		Sleep(10);
 	}
 
-	printf("[DBDLobbyStreamer] Game is initialized, converting customLobbyLevelName (FString -> FName)\n");
-	customLobbyLevelFName = SDK::UKismetStringLibrary::Conv_StringToName(customLobbyLevelName);
-
-	printf("[DBDLobbyStreamer] Starting ThreadSafeWorker()...\n");
-	CreateThread(0, 0, (LPTHREAD_START_ROUTINE)ThreadSafeWorker, 0, 0, 0);
+	printf("[DBDLobbyStreamer] Game is initialized, hooking the game thread...\n");
+	if (GameThread::Install(StreamCustomLobby, updateIntervalMs) == false)
+		printf("[DBDLobbyStreamer] Couldn't hook the game thread, the custom lobby won't be streamed\n");
 }
