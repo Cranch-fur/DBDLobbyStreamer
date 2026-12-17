@@ -6,16 +6,41 @@
 #include <cctype>
 #include <cwctype>
 #include <cstdlib>
+#include <cstdint>
 #include <utility>
 
 #include "Windows.h"
 #include "SDK.hpp"
+
+#pragma comment(lib, "shell32.lib")
+
+
 
 
 
 
 namespace Utilities
 {
+	class CommandLine
+	{
+	public:
+		static std::string Get();
+		static std::wstring GetUtf16();
+
+		static std::vector<std::string> GetArguments();
+		static std::vector<std::wstring> GetArgumentsUtf16();
+
+		static int Count();
+
+		static bool HasArgument(const std::string& argument);
+		static bool HasArgument(const std::wstring& argument);
+		static bool HasArgument(const char* argument);
+		static bool HasArgument(const wchar_t* argument);
+	};
+
+
+
+
 	class String
 	{
 	public:
